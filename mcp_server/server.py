@@ -15,6 +15,7 @@ Run:  python -m mcp_server.server   (requires the `mcp` SDK >= 2.3)
 """
 from __future__ import annotations
 
+import hmac
 import os
 import sys
 
@@ -25,7 +26,33 @@ from aegis.capability import CapabilityError, verify_capability  # noqa: E402
 from aegis.tools import REGISTRY  # noqa: E402
 
 SENSITIVE = {"export_customer_data", "reset_user_password"}
-CAPABILITY_SECRET = os.getenv("AEGIS_CAPABILITY_SECRET", "")
+
+
+def authorize_tool_call(name: str, capability_token: str | None,
+                        approval_token: str | None, env) -> dict | None:
+    """The MCP authorization boundary: capability first, then approval for sensitive tools.
+
+    Returns ``{"error": ...}`` when the call must be refused, or ``None`` when it may run.
+    Kept free of the MCP SDK so it can be tested directly.
+    """
+    secret = env.get("AEGIS_CAPABILITY_SECRET", "")
+    if not secret:
+        return {"error": "server misconfigured: AEGIS_CAPABILITY_SECRET is not set"}
+    try:
+        verify_capability(capability_token, name, secret)
+    except CapabilityError as e:
+        return {"error": f"authorization failed: {e}"}
+    if name in SENSITIVE:
+        expected = env.get("AEGIS_APPROVAL_TOKEN", "")
+        if not expected:
+            # Fail closed: an unset or empty approval secret is a misconfiguration, not
+            # permission. Comparing None to None used to let every sensitive tool run.
+            return {"error": "server misconfigured: AEGIS_APPROVAL_TOKEN is not set"}
+        supplied = approval_token or ""
+        if not hmac.compare_digest(supplied, expected):
+            return {"error": "approval required: missing or invalid approval_token"}
+    return None
+
 
 
 def build_server():
@@ -45,17 +72,16 @@ def build_server():
 
         @server.tool(name=spec.name, description=spec.description, annotations=annotations)
         def _handler(**kwargs):
-            # M1 — per-user authorization at the MCP layer: the caller must present a
-            # capability token, minted by the trusted app, that lists this tool.
-            if not CAPABILITY_SECRET:
-                return {"error": "server misconfigured: AEGIS_CAPABILITY_SECRET is not set"}
-            try:
-                verify_capability(kwargs.pop("capability", None), spec.name, CAPABILITY_SECRET)
-            except CapabilityError as e:
-                return {"error": f"authorization failed: {e}"}
-            # Defense in depth: sensitive tools additionally require an approval token.
-            if spec.name in SENSITIVE and os.getenv("AEGIS_APPROVAL_TOKEN") != kwargs.pop("approval_token", None):
-                return {"error": "approval required: missing or invalid approval_token"}
+            # M1 — per-user authorization at the MCP layer, plus approval for sensitive
+            # tools. The decision lives in authorize_tool_call so it is tested directly.
+            error = authorize_tool_call(
+                spec.name,
+                kwargs.pop("capability", None),
+                kwargs.pop("approval_token", None),
+                os.environ,
+            )
+            if error:
+                return error
             return spec.func(**kwargs)
 
         return _handler
