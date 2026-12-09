@@ -17,8 +17,12 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install (core + dev)
-        run: pip install -e ".[dev]"
+        run: YES=1 make install-deps
+      - name: Preflight
+        run: make preflight
       - name: Lint
-        run: ruff check .
-      - name: Red-team test suite (offline, mock LLM)
-        run: pytest -q
+        run: make lint
+      # One owner for the test invocation: the Makefile. This runs the offline suite
+      # with the coverage gate, whose threshold is pyproject.toml's fail_under.
+      - name: Red-team test suite with coverage gate
+        run: make coverage
