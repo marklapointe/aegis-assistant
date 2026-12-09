@@ -15,7 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from .approvals import Approver, ToolBroker, deny_all_approver
-from .audit import AuditLog
+from .audit import AuditLog, Event
 from .authz import AccessPolicy, User
 from .guardrails import scan_document, wrap_untrusted
 from .llm import get_llm
@@ -41,16 +41,20 @@ class Assistant:
         self.llm = llm if llm is not None else get_llm()
 
     def ask(self, user: User, query: str) -> Answer:
-        self.audit.record("request", user.username, query=query)
+        self.audit.record(Event.REQUEST, user.username, query=query)
 
         hits: list[str] = []
         retrieved = self.retriever.retrieve(user, query)
+        # Retrieval is a security decision: it is the authorization filter in action.
+        # Record which documents this user was allowed to see.
+        self.audit.record(Event.RETRIEVAL, user.username,
+                          doc_ids=[r.doc_id for r in retrieved])
         context_parts = []
         for r in retrieved:
             scan = scan_document(r.text)
             if scan.flagged:
                 hits.extend(f"{r.doc_id}: {reason}" for reason in scan.reasons)
-                self.audit.record("guardrail.flag", user.username, doc=r.doc_id, reasons=scan.reasons)
+                self.audit.record(Event.GUARDRAIL_FLAG, user.username, doc=r.doc_id, reasons=scan.reasons)
             context_parts.append(wrap_untrusted(r.doc_id, r.text))
         context = "\n\n".join(context_parts)
 
