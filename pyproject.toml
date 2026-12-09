@@ -15,7 +15,7 @@ dependencies = []  # the security core has no third-party runtime deps
 anthropic = ["anthropic>=0.40"]
 chroma = ["chromadb>=0.5"]
 mcp = ["mcp>=2.3"]
-dev = ["pytest>=8", "ruff>=0.6"]
+dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.6"]
 all = ["anthropic>=0.40", "chromadb>=0.5", "mcp>=2.3"]
 
 [project.scripts]
@@ -25,8 +25,21 @@ aegis = "aegis.cli:main"
 packages = ["src/aegis"]
 
 [tool.pytest.ini_options]
-pythonpath = ["src"]
+pythonpath = ["src", "."]
 testpaths = ["tests"]
+
+[tool.coverage.run]
+branch = true
+source = ["src/aegis", "mcp_server"]
+
+[tool.coverage.report]
+# Floor for what this commit measures. Measured on this tree (Phase 0 only, no
+# mcp_server tests yet): 79.45% with branch=true over src/aegis + mcp_server, so the
+# floor sits just under it. Later commits of the same programme raise it (82.89% once
+# the MCP authorization tests land, then 100%); it is never lowered.
+fail_under = 79
+show_missing = true
+skip_empty = true
 
 [tool.ruff]
 line-length = 110

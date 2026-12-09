@@ -21,6 +21,24 @@ class AuditEvent:
     ts: float = field(default_factory=time.time)
 
 
+class Event:
+    """Every audit event name, in one place.
+
+    A name is a value with a meaning: it is written into the JSON trail, read by
+    operators and asserted by tests. Spelling one as a bare string at each call site is
+    how a rename silently changes the trail.
+    """
+    REQUEST = "request"
+    RETRIEVAL = "retrieval"
+    GUARDRAIL_FLAG = "guardrail.flag"
+    TOOL_UNKNOWN = "tool.unknown"
+    TOOL_DENIED = "tool.denied"
+    TOOL_ALLOWED = "tool.allowed"
+    TOOL_APPROVAL = "tool.approval"
+    TOOL_EXEC = "tool.exec"
+    TOOL_BADARGS = "tool.badargs"
+
+
 class AuditLog:
     def __init__(self, stream=None):
         self._stream = stream if stream is not None else sys.stderr
